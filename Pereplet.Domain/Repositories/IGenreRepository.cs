@@ -1,0 +1,12 @@
+using Pereplet.Domain.Entities;
+
+namespace Pereplet.Domain.Repositories;
+
+public interface IGenreRepository
+{
+    Task<List<Genre>> GetAllAsync();
+    Task<Genre?> GetByIdAsync(int id);
+    Task AddAsync(Genre genre);
+    Task UpdateAsync(Genre genre);
+    Task DeleteAsync(int id);
+}

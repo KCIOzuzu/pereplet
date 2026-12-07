@@ -1,0 +1,104 @@
+@page "/statistics"
+@using System.Globalization
+@inject ApiService Api
+
+<PageTitle>Статистика — pereplet</PageTitle>
+<PageHeading Title="Статистика" />
+@if (error is not null)
+{
+    <p class="api-error" role="alert">@error <button class="plain-button" @onclick="Load">Повторить</button></p>
+}
+else if (statistics is null)
+{
+    <p role="status">Загружаем статистику…</p>
+}
+else
+{
+    <div class="statistics-layout">
+        <dl class="statistics-totals">
+            <div><dt><img src="assets/icons/stat-books.svg" alt="" />Всего книг</dt><dd>@statistics.TotalBooks</dd></div>
+            <div><dt><img src="assets/icons/stat-read.svg" alt="" />Прочитано</dt><dd>@statistics.ReadBooks</dd></div>
+            <div><dt><img src="assets/icons/stat-reading.svg" alt="" />Сейчас читаю</dt><dd>@statistics.ReadingBooks</dd></div>
+            <div><dt><img src="assets/icons/stat-reading.svg" alt="" />Хочу прочитать</dt><dd>@statistics.WantToReadBooks</dd></div>
+        </dl>
+        @if (statistics.TotalBooks == 0)
+        {
+            <div class="empty-state" role="status"><p>Ваш читательский путь ещё впереди</p><span>Добавьте книги, чтобы увидеть распределение по жанрам.</span><div><a href="/books/new">Добавить книгу</a></div></div>
+        }
+        else
+        {
+            <div class="genre-distribution">
+                <svg class="genre-chart" viewBox="0 0 220 220" role="img" aria-labelledby="chart-title chart-description">
+                    <title id="chart-title">Распределение книг по жанрам</title>
+                    <desc id="chart-description">@string.Join("; ", slices.Select(s => $"{s.Name}: {s.Count} книг, {s.PercentLabel}%"))</desc>
+                    <circle cx="110" cy="110" r="78" fill="none" stroke="#d5c6ad" stroke-width="34" />
+                    @foreach (var slice in slices)
+                    {
+                        <circle cx="110" cy="110" r="78" fill="none" stroke="@slice.Color" stroke-width="34" pathLength="100"
+                                stroke-dasharray="@slice.DashArray" stroke-dashoffset="@slice.DashOffset" transform="rotate(-90 110 110)" />
+                    }
+                    <text x="110" y="103" text-anchor="middle">Распределение</text>
+                    <text x="110" y="122" text-anchor="middle">по жанрам</text>
+                </svg>
+                <ul class="genre-legend">
+                    @foreach (var slice in slices)
+                    {
+                        <li><span class="legend-dot" style="background-color: @slice.Color"></span><span>@slice.Name<small>@slice.Count книг</small></span><strong>@slice.PercentLabel %</strong></li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+    <div class="reading-journey"><img src="assets/images/derived/heading-branch.png" alt="" /><p>Ваш читательский путь</p></div>
+}
+
+@code {
+    private StatisticsDto? statistics;
+    private string? error;
+    private List<GenreSlice> slices = [];
+    private static readonly string[] Colors = ["#783b49", "#858568", "#b59a74", "#b77f83", "#8e775c", "#b8aa8a", "#615d55", "#986e59"];
+
+    private record GenreSlice(string Name, int Count, string Color, double Percent, double Offset, int RoundedUnits)
+    {
+        public string PercentLabel => (RoundedUnits / 10.0).ToString("0.#", CultureInfo.GetCultureInfo("ru-RU"));
+        public string DashArray => $"{Percent.ToString(CultureInfo.InvariantCulture)} {(100 - Percent).ToString(CultureInfo.InvariantCulture)}";
+        public string DashOffset => (-Offset).ToString(CultureInfo.InvariantCulture);
+    }
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        statistics = null;
+        error = null;
+        try
+        {
+            statistics = await Api.GetStatisticsAsync() ?? throw new ApiException("API не вернул статистику.");
+            BuildChart();
+        }
+        catch (ApiException ex) { error = ex.Message; }
+    }
+
+    private void BuildChart()
+    {
+        slices = [];
+        var genres = statistics!.Genres.Where(g => g.BookCount > 0).ToList();
+        var total = genres.Sum(g => g.BookCount);
+        if (total == 0) return;
+
+        var units = genres.Select(g => (int)Math.Floor(g.BookCount * 1000.0 / total)).ToArray();
+        var remaining = 1000 - units.Sum();
+        var order = Enumerable.Range(0, genres.Count)
+            .OrderByDescending(i => genres[i].BookCount * 1000.0 / total - units[i]).ToList();
+        foreach (var index in order.Take(remaining)) units[index]++;
+
+        double offset = 0;
+        for (int i = 0; i < genres.Count; i++)
+        {
+            var percent = genres[i].BookCount * 100.0 / total;
+            slices.Add(new(genres[i].GenreName, genres[i].BookCount, Colors[i % Colors.Length], percent, offset, units[i]));
+            offset += percent;
+        }
+    }
+}
+

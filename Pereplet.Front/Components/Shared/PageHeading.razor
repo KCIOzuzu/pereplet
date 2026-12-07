@@ -1,0 +1,14 @@
+<div class="library-heading">
+    <div class="heading-title">
+        <img src="assets/images/derived/heading-branch.png" alt="" />
+        <h1>@Title</h1>
+    </div>
+    @ChildContent
+</div>
+<div class="gold-divider" aria-hidden="true"><img src="assets/images/derived/divider-star.png" alt="" /></div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}
+

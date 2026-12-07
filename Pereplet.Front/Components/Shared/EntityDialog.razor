@@ -1,0 +1,52 @@
+<Modal Title="@Title" Busy="@Busy" OnClose="OnCancel">
+    <form @onsubmit="Submit" @onsubmit:preventDefault>
+        @if (Delete)
+        {
+            <p>Удалить «@Name»?</p>
+            <p class="muted">@DeleteHint</p>
+        }
+        else
+        {
+            <label class="editor-field">
+                @(IsAuthor ? "Имя автора" : "Название жанра")
+                <input autofocus required maxlength="500" @bind="name" disabled="@Busy" />
+            </label>
+            <label class="editor-field">
+                @(IsAuthor ? "Биография" : "Описание")
+                <textarea rows="6" @bind="details" disabled="@Busy"></textarea>
+            </label>
+        }
+        @if (Error is not null)
+        {
+            <p class="api-error" role="alert">@Error</p>
+        }
+        <div class="dialog-actions">
+            <button type="button" class="plain-button" disabled="@Busy" @onclick="OnCancel">Отмена</button>
+            <button type="submit" class="ornate-button" disabled="@Busy">@(Busy ? "Подождите…" : Delete ? "Удалить" : "Сохранить")</button>
+        </div>
+    </form>
+</Modal>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public string? Details { get; set; }
+    [Parameter] public bool IsAuthor { get; set; }
+    [Parameter] public bool Delete { get; set; }
+    [Parameter] public string DeleteHint { get; set; } = "Если с записью связаны книги, API не позволит её удалить.";
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public EventCallback<(string Name, string? Details)> OnSubmit { get; set; }
+    private string name = "";
+    private string? details;
+
+    protected override void OnInitialized()
+    {
+        name = Name;
+        details = Details;
+    }
+
+    private Task Submit() => Busy ? Task.CompletedTask : OnSubmit.InvokeAsync((name.Trim(), details));
+}
+

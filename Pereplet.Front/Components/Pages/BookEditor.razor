@@ -1,0 +1,278 @@
+@page "/books/new"
+@page "/books/{Id:int}/edit"
+@implements IAsyncDisposable
+@inject ApiService Api
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@Title — pereplet</PageTitle>
+<a class="back-link" href="@(Id.HasValue ? $"/books/{Id}" : "/")">‹ @(Id.HasValue ? "К книге" : "К библиотеке")</a>
+<PageHeading Title="@Title" />
+
+@if (loading)
+{
+    <p role="status">Загружаем справочники…</p>
+}
+else if (loadError is not null)
+{
+    <p class="api-error" role="alert">@loadError <button class="plain-button" @onclick="Load">Повторить</button></p>
+}
+else
+{
+    <EditForm Model="model" OnValidSubmit="Save" FormName="book-editor">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <div class="book-editor">
+            <div class="cover-picker">
+                <div class="cover-upload">
+                    @if (previewUrl is not null)
+                    {
+                        <img class="selected-cover" src="@previewUrl" alt="Предварительный просмотр обложки" />
+                    }
+                    else if (currentBook is not null && currentBook.CoverPath is not null)
+                    {
+                        <BookCover Book="currentBook" />
+                    }
+                    else
+                    {
+                        <img class="upload-icon" src="assets/icons/upload-cover-icon.svg" alt="" />
+                        <span>Загрузить<br />обложку</span>
+                        <span aria-hidden="true">+</span>
+                    }
+                    <InputFile @ref="fileInput" @key="fileInputKey" id="cover-file" class="cover-file" OnChange="SelectCover"
+                               accept=".jpg,.jpeg,.png,.webp" disabled="@busy" aria-label="Выбрать обложку" />
+                </div>
+                <p class="muted file-hint">JPG, PNG, WebP · до 5 МиБ</p>
+                @if (selectedFile is not null || coverError is not null)
+                {
+                    <button class="text-button" type="button" @onclick="ClearSelectedCover" disabled="@busy">Отменить выбор файла</button>
+                }
+                @if (coverError is not null)
+                {
+                    <p class="api-error" role="alert">@coverError</p>
+                }
+            </div>
+            <fieldset class="book-fields" disabled="@(busy || savedBookId.HasValue)">
+                <label class="editor-field">
+                    Название книги *
+                    <InputText id="book-title" @bind-Value="model.Title" placeholder="Введите название книги" />
+                </label>
+                <div class="editor-field">
+                    <label for="book-author">Автор *</label>
+                    <CatalogPicker InputId="book-author" Text="@authorText" Items="@AuthorOptions" NewLabel="Добавить автора" Changed="AuthorChanged" />
+                </div>
+                <div class="editor-field">
+                    <label for="book-genre">Жанр</label>
+                    <CatalogPicker InputId="book-genre" Text="@genreText" Items="@GenreOptions" NewLabel="Добавить жанр" Changed="GenreChanged" />
+                </div>
+                <label class="editor-field">
+                    Статус чтения
+                    <InputSelect id="book-status" @bind-Value="model.Status">
+                        <option value="0">Хочу прочитать</option>
+                        <option value="1">Читаю</option>
+                        <option value="2">Прочитано</option>
+                    </InputSelect>
+                </label>
+                <label class="editor-field">
+                    Год издания
+                    <InputNumber id="book-year" @bind-Value="model.PublicationYear" />
+                </label>
+                <label class="editor-field">
+                    Количество страниц
+                    <InputNumber id="book-pages" @bind-Value="model.PageCount" placeholder="Необязательно" />
+                </label>
+
+                <label class="editor-field wide-field">
+                    Аннотация
+                    <InputTextArea @bind-Value="model.Annotation" rows="4" placeholder="Краткое описание книги…" />
+                </label>
+            </fieldset>
+        </div>
+        @if (error is not null)
+        {
+            <p class="api-error" role="alert">@error</p>
+        }
+        @if (savedBookId.HasValue)
+        {
+            <p class="save-notice" role="status">Книга уже сохранена. Повторная попытка отправит только обложку.
+                <a href="/books/@savedBookId">Открыть сохранённую книгу</a>
+            </p>
+        }
+        <div class="form-footer">
+            <button type="submit" class="ornate-button" disabled="@(busy || coverError is not null)">
+                @(busy ? "Сохранение…" : savedBookId.HasValue ? "Повторить загрузку обложки" : "Сохранить")
+            </button>
+            <a class="plain-button" href="/">Отмена</a>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    private string Title => Id.HasValue ? "Редактирование книги" : "Добавление книги";
+    private BookRequest model = new();
+    private BookDto? currentBook;
+    private List<AuthorDto> authors = [];
+    private List<GenreDto> genres = [];
+    private string authorText = "";
+    private string genreText = "";
+    private List<CatalogOption> AuthorOptions => authors.Select(a => new CatalogOption(a.Id, a.Name)).ToList();
+    private List<CatalogOption> GenreOptions => genres.Select(g => new CatalogOption(g.Id, g.Name)).ToList();
+
+    private void AuthorChanged((int? Id, string Text) choice)
+    {
+        authorText = choice.Text;
+        model.AuthorId = choice.Id;
+        model.AuthorName = choice.Id.HasValue ? null : choice.Text.Trim();
+    }
+
+    private void GenreChanged((int? Id, string Text) choice)
+    {
+        genreText = choice.Text;
+        model.GenreId = choice.Id;
+        model.GenreName = choice.Id.HasValue || string.IsNullOrWhiteSpace(choice.Text) ? null : choice.Text.Trim();
+    }
+
+    private bool loading = true;
+    private bool busy;
+    private string? loadError;
+    private string? error;
+    private string? coverError;
+    private int? savedBookId;
+    private IBrowserFile? selectedFile;
+    private InputFile? fileInput;
+    private int fileInputKey;
+    private string? previewUrl;
+    private IJSObjectReference? module;
+    private const long MaximumCoverSize = 5 * 1024 * 1024;
+
+    protected override Task OnParametersSetAsync() => Load();
+
+    private async Task Load()
+    {
+        loading = true;
+        loadError = null;
+        error = null;
+        savedBookId = null;
+        await ClearSelectedCover();
+        try
+        {
+            authors = (await Api.GetAuthorsAsync()).OrderBy(a => a.Name).ToList();
+            genres = (await Api.GetGenresAsync()).OrderBy(g => g.Name).ToList();
+            currentBook = Id.HasValue ? await Api.GetBookAsync(Id.Value) : null;
+            model = currentBook is null ? new() : BookRequest.FromBook(currentBook);
+            authorText = currentBook?.AuthorName ?? "";
+            genreText = currentBook?.GenreName ?? "";
+        }
+        catch (ApiException ex)
+        {
+            loadError = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SelectCover(InputFileChangeEventArgs args)
+    {
+        if (busy) return;
+        await ReleasePreview();
+        selectedFile = null;
+        coverError = null;
+        var file = args.File;
+        var extension = Path.GetExtension(file.Name).ToLowerInvariant();
+        if (extension is not (".jpg" or ".jpeg" or ".png" or ".webp"))
+        {
+            coverError = "Выберите изображение JPG, PNG или WebP.";
+            return;
+        }
+        if (file.Size == 0 || file.Size > MaximumCoverSize)
+        {
+            coverError = "Размер обложки должен быть от 1 байта до 5 МиБ.";
+            return;
+        }
+        selectedFile = file;
+        module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./dialog.js");
+        previewUrl = await module.InvokeAsync<string?>("previewCover", fileInput!.Element);
+    }
+
+    private async Task ClearSelectedCover()
+    {
+        await ReleasePreview();
+        selectedFile = null;
+        coverError = null;
+        fileInputKey++;
+    }
+
+    private async Task ReleasePreview()
+    {
+        if (previewUrl is null || module is null) return;
+        await module.InvokeVoidAsync("releasePreview", previewUrl);
+        previewUrl = null;
+    }
+
+    private async Task Save()
+    {
+        if (busy || coverError is not null) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (!savedBookId.HasValue)
+            {
+                if (Id.HasValue)
+                {
+                    await Api.UpdateBookAsync(Id.Value, request =>
+                    {
+                        request.Title = model.Title.Trim();
+                        request.AuthorId = model.AuthorId;
+                        request.AuthorName = model.AuthorName;
+                        request.GenreId = model.GenreId;
+                        request.GenreName = model.GenreName;
+                        request.PublicationYear = model.PublicationYear;
+                        request.PageCount = model.PageCount;
+                        request.Status = model.Status;
+                        request.Annotation = model.Annotation;
+                    });
+                    savedBookId = Id;
+                }
+                else
+                {
+                    model.Title = model.Title.Trim();
+                    savedBookId = (await Api.CreateBookAsync(model)).Id;
+                }
+            }
+            if (selectedFile is not null)
+            {
+                await using var stream = selectedFile.OpenReadStream(MaximumCoverSize);
+                await Api.UploadCoverAsync(savedBookId.Value, stream, selectedFile.Name);
+            }
+            Navigation.NavigateTo($"/books/{savedBookId}");
+        }
+        catch (ApiException ex)
+        {
+            error = savedBookId.HasValue ? $"Книга сохранена, но обложку загрузить не удалось. {ex.Message}" : ex.Message;
+        }
+        catch (IOException)
+        {
+            error = "Не удалось прочитать файл. Выберите обложку ещё раз и повторите сохранение.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is null) return;
+        try
+        {
+            await ReleasePreview();
+            await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+    }
+}
+

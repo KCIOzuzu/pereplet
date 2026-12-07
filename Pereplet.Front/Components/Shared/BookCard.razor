@@ -1,0 +1,22 @@
+<article class="book-card">
+    <a class="book-cover-link" href="/books/@Book.Id" aria-label="Открыть книгу «@Book.Title»">
+        <BookCover Book="Book" />
+    </a>
+    <div class="book-details">
+        <h2 class="book-title"><a href="/books/@Book.Id">@Book.Title</a></h2>
+        <button class="favorite-toggle" disabled="@Busy" @onclick="() => OnFavorite.InvokeAsync(Book.Id)"
+                aria-pressed="@(Book.IsFavorite ? "true" : "false")"
+                aria-label="@(Book.IsFavorite ? $"Убрать из избранного: {Book.Title}" : $"В избранное: {Book.Title}")">
+            <img src="assets/icons/@(Book.IsFavorite ? "heart-filled.svg" : "heart-outline.svg")" alt="" />
+        </button>
+        <p class="book-author">@Book.AuthorName</p>
+    </div>
+    <span class="reading-status @Book.StatusClass">@Book.StatusLabel</span>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public BookDto Book { get; set; } = default!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<int> OnFavorite { get; set; }
+}
+

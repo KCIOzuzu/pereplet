@@ -1,0 +1,263 @@
+@page "/books/{Id:int}"
+@inject ApiService Api
+@inject NavigationManager Navigation
+
+<PageTitle>@(book?.Title ?? "Книга") — pereplet</PageTitle>
+<a class="back-link" href="/">‹ К моей библиотеке</a>
+@if (loading)
+{
+    <p role="status">Загружаем книгу…</p>
+}
+else if (book is null)
+{
+    <PageHeading Title="Книга недоступна" />
+    <p class="api-error" role="alert">@error <button class="plain-button" @onclick="Load">Повторить</button></p>
+}
+else
+{
+    @if (error is not null) { <p class="api-error" role="alert">@error</p> }
+    @if (message is not null) { <p class="save-notice" role="status">@message</p> }
+    <div class="book-page">
+        <aside class="detail-cover">
+            <BookCover Book="book" />
+            <a class="plain-button" href="/books/@Id/edit"><img src="assets/icons/edit-icon.svg" alt="" />Редактировать</a>
+            <button class="text-button" @onclick="() => confirmDelete = true" disabled="@busy"><img src="assets/icons/delete-icon.svg" alt="" />Удалить книгу</button>
+        </aside>
+        <div class="detail-main">
+            <div class="detail-title">
+                <h1>@book.Title</h1>
+                <label class="detail-status">
+                    <span class="sr-only">Статус чтения</span>
+                    <select @bind="selectedStatus" @bind:after="SaveStatus" disabled="@busy">
+                        <option value="0">Хочу прочитать</option>
+                        <option value="1">Читаю</option>
+                        <option value="2">Прочитано</option>
+                    </select>
+                </label>
+            </div>
+            <p class="detail-author">@book.AuthorName</p>
+            @if (!string.IsNullOrWhiteSpace(book.GenreName))
+            {
+                <span class="genre-tag">@book.GenreName</span>
+            }
+            <div class="detail-overview">
+                <div>
+                    @if (book.PublicationYear.HasValue) { <span>@book.PublicationYear · </span> }
+                    @if (book.PageCount.HasValue) { <span>@book.PageCount страниц</span> }
+                    <div class="rating-control" role="group" aria-label="Личная оценка">
+                        @for (int value = 1; value <= 5; value++)
+                        {
+                            var rating = value;
+                            <button @onclick="() => SaveRating(rating)" disabled="@busy" aria-label="Оценка @rating" aria-pressed="@(book.Rating == rating ? "true" : "false")">
+                                <img src="assets/icons/@(book.Rating >= rating ? "rating-star-filled.svg" : "rating-star-outline.svg")" alt="" />
+                            </button>
+                        }
+                        <span>@(book.Rating.HasValue ? $"{book.Rating}/5" : "Без оценки")</span>
+                        @if (book.Rating.HasValue) { <button class="text-button" @onclick="() => SaveRating(null)" disabled="@busy" aria-label="Убрать оценку">×</button> }
+                    </div>
+                    <button class="detail-favorite text-button" @onclick="ToggleFavorite" disabled="@busy" aria-pressed="@(book.IsFavorite ? "true" : "false")">
+                        <img src="assets/icons/@(book.IsFavorite ? "heart-filled.svg" : "heart-outline.svg")" alt="" />
+                        @(book.IsFavorite ? "В избранном" : "В избранное")
+                    </button>
+                </div>
+                <section class="bookmark-box" aria-labelledby="bookmark-title">
+                    <div class="section-heading">
+                        <h2 id="bookmark-title"><img src="assets/icons/stat-reading.svg" alt="" />Электронная закладка</h2>
+                        <button class="icon-button" @onclick='() => Edit("bookmark")' disabled="@busy" aria-label="Редактировать закладку"><img src="assets/icons/edit-icon.svg" alt="" /></button>
+                    </div>
+                    @if (editing == "bookmark")
+                    {
+                        <EditForm Model="editModel" OnValidSubmit="SaveSection" FormName="bookmark">
+                            <DataAnnotationsValidator /><ValidationSummary />
+                            <fieldset disabled="@busy">
+                                <label class="editor-field">Страница<InputNumber @bind-Value="editModel.BookmarkPage" /></label>
+                                <label class="editor-field">Глава<InputText @bind-Value="editModel.BookmarkChapter" /></label>
+                                <label class="editor-field">Место остановки<InputTextArea @bind-Value="editModel.BookmarkNote" rows="3" /></label>
+                            </fieldset>
+                            <div class="inline-actions"><button class="plain-button" disabled="@busy" type="submit">Сохранить</button><button type="button" class="text-button" @onclick="CancelEdit" disabled="@busy">Отмена</button></div>
+                        </EditForm>
+                    }
+                    else if (book.HasBookmark)
+                    {
+                        @if (book.BookmarkPage.HasValue) { <p>Страница: @book.BookmarkPage</p> }
+                        @if (!string.IsNullOrWhiteSpace(book.BookmarkChapter)) { <p>Глава: @book.BookmarkChapter</p> }
+                        @if (!string.IsNullOrWhiteSpace(book.BookmarkNote)) { <p class="preserve-lines"><em>@book.BookmarkNote</em></p> }
+                        <button class="text-button" @onclick="ClearBookmark" disabled="@busy">Удалить закладку</button>
+                    }
+                    else
+                    {
+                        <p class="muted">Сохраните страницу, главу или место остановки.</p>
+                    }
+                </section>
+            </div>
+            <section class="detail-annotation">
+                <h2>Аннотация</h2>
+                <p class="preserve-lines">@(string.IsNullOrWhiteSpace(book.Annotation) ? "Аннотация пока не добавлена." : book.Annotation)</p>
+            </section>
+        </div>
+    </div>
+    <section class="reading-dates">
+        @if (editing == "dates")
+        {
+            <EditForm Model="editModel" OnValidSubmit="SaveSection" FormName="reading-dates">
+                <DataAnnotationsValidator /><ValidationSummary />
+                <div class="date-fields">
+                    <label class="editor-field">Начало чтения<InputDate @bind-Value="editModel.StartDate" disabled="@busy" /></label>
+                    <label class="editor-field">Окончание чтения<InputDate @bind-Value="editModel.FinishDate" disabled="@busy" /></label>
+                </div>
+                <div class="inline-actions"><button class="plain-button" disabled="@busy" type="submit">Сохранить</button><button class="text-button" type="button" @onclick="CancelEdit" disabled="@busy">Отмена</button></div>
+            </EditForm>
+        }
+        else
+        {
+            <div><img src="assets/icons/start-date-icon.svg" alt="" /><span>Начало чтения<strong>@FormatDate(book.StartDate)</strong></span></div>
+            <div><img src="assets/icons/finish-date-icon.svg" alt="" /><span>Окончание чтения<strong>@FormatDate(book.FinishDate)</strong></span></div>
+            <button class="icon-button" @onclick='() => Edit("dates")' disabled="@busy" aria-label="Редактировать даты"><img src="assets/icons/edit-icon.svg" alt="" /></button>
+        }
+    </section>
+    <section class="detail-notes">
+        <div class="section-heading">
+            <h2><img src="assets/icons/notes-icon.svg" alt="" />Мои впечатления</h2>
+            <button class="icon-button" @onclick='() => Edit("notes")' disabled="@busy" aria-label="Редактировать заметки"><img src="assets/icons/edit-icon.svg" alt="" /></button>
+        </div>
+        @if (editing == "notes")
+        {
+            <EditForm Model="editModel" OnValidSubmit="SaveSection" FormName="reading-notes">
+                <label class="editor-field"><span class="sr-only">Личные заметки</span><InputTextArea @bind-Value="editModel.Notes" rows="5" disabled="@busy" /></label>
+                <div class="inline-actions"><button class="plain-button" disabled="@busy" type="submit">Сохранить</button><button class="text-button" type="button" @onclick="CancelEdit" disabled="@busy">Отмена</button></div>
+            </EditForm>
+        }
+        else
+        {
+            <p class="preserve-lines">@(string.IsNullOrWhiteSpace(book.Notes) ? "Здесь будут ваши заметки и впечатления о книге." : book.Notes)</p>
+        }
+    </section>
+}
+@if (confirmDelete && book is not null)
+{
+    <EntityDialog Title="Удаление книги" Name="@book.Title" Delete="true" DeleteHint="Книга, её обложка и читательский дневник будут удалены." Busy="@busy" Error="@deleteError" OnCancel="() => confirmDelete = false" OnSubmit="DeleteBook" />
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private BookDto? book;
+    private BookRequest editModel = new();
+    private string? editing;
+    private bool loading = true;
+    private bool busy;
+    private bool confirmDelete;
+    private int selectedStatus;
+    private string? error;
+    private string? deleteError;
+    private string? message;
+
+    protected override Task OnParametersSetAsync() => Load();
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        book = null;
+        editing = null;
+        message = null;
+        confirmDelete = false;
+        try
+        {
+            book = await Api.GetBookAsync(Id);
+            selectedStatus = book.Status;
+        }
+        catch (ApiException ex) { error = ex.Message; }
+        finally { loading = false; }
+    }
+
+    private async Task Update(Action<BookRequest> change)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        message = null;
+        try
+        {
+            book = await Api.UpdateBookAsync(Id, change);
+            selectedStatus = book.Status;
+            message = "Изменения сохранены.";
+            editing = null;
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+            if (book is not null) selectedStatus = book.Status;
+        }
+        finally { busy = false; }
+    }
+
+    private Task SaveStatus()
+    {
+        var value = selectedStatus;
+        return Update(request => request.Status = value);
+    }
+
+    private Task SaveRating(int? value) => Update(request => request.Rating = value);
+    private Task ToggleFavorite() => Update(request => request.IsFavorite = !request.IsFavorite);
+
+    private void Edit(string section)
+    {
+        if (busy || book is null) return;
+        editing = section;
+        editModel = BookRequest.FromBook(book);
+        message = null;
+        error = null;
+    }
+
+    private void CancelEdit()
+    {
+        if (!busy) editing = null;
+    }
+
+    private Task SaveSection()
+    {
+        return Update(request =>
+        {
+            if (editing == "bookmark")
+            {
+                request.BookmarkPage = editModel.BookmarkPage;
+                request.BookmarkChapter = CleanText(editModel.BookmarkChapter);
+                request.BookmarkNote = CleanText(editModel.BookmarkNote);
+            }
+            else if (editing == "dates")
+            {
+                request.StartDate = editModel.StartDate;
+                request.FinishDate = editModel.FinishDate;
+            }
+            else if (editing == "notes")
+            {
+                request.Notes = CleanText(editModel.Notes);
+            }
+        });
+    }
+
+    private Task ClearBookmark() => Update(request =>
+    {
+        request.BookmarkPage = null;
+        request.BookmarkChapter = null;
+        request.BookmarkNote = null;
+    });
+
+    private async Task DeleteBook((string Name, string? Details) values)
+    {
+        if (busy) return;
+        busy = true;
+        deleteError = null;
+        try
+        {
+            await Api.DeleteBookAsync(Id);
+            Navigation.NavigateTo("/");
+        }
+        catch (ApiException ex) { deleteError = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private static string? CleanText(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string FormatDate(DateTime? date) => date?.ToString("dd.MM.yyyy") ?? "—";
+}
+

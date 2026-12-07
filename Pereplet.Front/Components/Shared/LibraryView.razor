@@ -1,0 +1,256 @@
+@implements IDisposable
+@inject ApiService Api
+
+<PageTitle>@Title — pereplet</PageTitle>
+<PageHeading Title="@Title">
+    @if (isFavorites)
+    {
+        <p class="heading-count"><img src="assets/icons/heart-outline.svg" alt="" />В избранном: @favoriteCount книг</p>
+    }
+    else
+    {
+        <dl class="statistics" aria-label="Статистика библиотеки">
+            <div class="stat">
+                <img src="assets/icons/stat-books.svg" alt="" />
+                <dt>Всего книг</dt>
+                <dd>@(statistics?.TotalBooks.ToString() ?? "—")</dd>
+            </div>
+            <div class="stat">
+                <img src="assets/icons/stat-read.svg" alt="" />
+                <dt>Прочитано</dt>
+                <dd>@(statistics?.ReadBooks.ToString() ?? "—")</dd>
+            </div>
+            <div class="stat">
+                <img src="assets/icons/stat-reading.svg" alt="" />
+                <dt>Читаю</dt>
+                <dd>@(statistics?.ReadingBooks.ToString() ?? "—")</dd>
+            </div>
+        </dl>
+    }
+</PageHeading>
+
+<div class="library-toolbar @(isFavorites ? "favorites-toolbar" : "")" role="search" aria-label="Поиск и фильтры">
+    <label class="search-field">
+        <span class="sr-only">Поиск по названию или автору</span>
+        <img src="assets/icons/search-icon.svg" alt="" />
+        <input type="search" placeholder="Поиск по названию или автору" @bind="search" @bind:event="oninput" @bind:after="SearchChanged" />
+    </label>
+    <label class="select-field">
+        <span class="sr-only">Жанр</span>
+        <select @bind="genreFilter" @bind:after="ReloadBooks">
+            <option value="">Жанр: все</option>
+            <option value="none">Без жанра</option>
+            @foreach (var genre in genres)
+            {
+                <option value="@genre.Id">@genre.Name</option>
+            }
+        </select>
+    </label>
+    @if (!isFavorites)
+    {
+        <label class="select-field">
+            <span class="sr-only">Статус чтения</span>
+            <select @bind="status" @bind:after="ReloadBooks">
+                <option value="">Статус: все</option>
+                <option value="2">Прочитано</option>
+                <option value="1">Читаю</option>
+                <option value="0">Хочу прочитать</option>
+            </select>
+        </label>
+    }
+    <label class="select-field sort-field">
+        <span class="sr-only">Сортировка</span>
+        <select @bind="sort" @bind:after="ReloadBooks">
+            <option value="title">Сортировка: по названию</option>
+            <option value="author">Сортировка: по автору</option>
+            <option value="rating">По оценке</option>
+            <option value="newest">Сначала новые</option>
+            <option value="oldest">Сначала старые</option>
+        </select>
+    </label>
+</div>
+
+@if (metadataError is not null)
+{
+    <p class="api-error" role="alert">@metadataError <button class="plain-button" @onclick="LoadMetadata">Повторить</button></p>
+}
+@if (error is not null)
+{
+    <p class="api-error" role="alert">@error <button class="plain-button" @onclick="ReloadBooks">Повторить</button></p>
+}
+@if (favoriteError is not null)
+{
+    <p class="api-error" role="alert">@favoriteError</p>
+}
+@if (loading)
+{
+    <p class="library-message" role="status">Загружаем книги…</p>
+}
+else if (error is null && books.Count == 0)
+{
+    <div class="empty-state" role="status">
+        <p>@(HasFilters ? "Книги не найдены" : isFavorites ? "В избранном пока нет книг" : "Ваша библиотека начинается здесь")</p>
+        <span>@(HasFilters ? "Измените поисковый запрос или фильтры." : isFavorites ? "Отмечайте любимые книги сердечком в библиотеке." : "Добавьте первую книгу и начните свою историю чтения.")</span>
+        @if (HasFilters)
+        {
+            <div><button @onclick="ResetFilters">Сбросить фильтры</button></div>
+        }
+        else
+        {
+            <div><a href="@(isFavorites ? "/" : "/books/new")">@(isFavorites ? "В библиотеку" : "Добавить книгу")</a></div>
+        }
+    </div>
+}
+else if (error is null)
+{
+    <div class="book-grid" aria-label="Книги библиотеки">
+        @foreach (var book in books)
+        {
+            <BookCard Book="book" Busy="@favoriteBusy.Contains(book.Id)" OnFavorite="ToggleFavorite" @key="book.Id" />
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsFavorites { get; set; }
+    private StatisticsDto? statistics;
+    private List<BookDto> books = [];
+    private List<GenreDto> genres = [];
+    private string search = "";
+    private string sort = "title";
+    private string genreFilter = "";
+    private int? status;
+    private string? error;
+    private string? metadataError;
+    private string? favoriteError;
+    private bool loading = true;
+    private bool isFavorites;
+    private bool? previousMode;
+    private int favoriteCount;
+    private readonly HashSet<int> favoriteBusy = [];
+    private CancellationTokenSource? requestCancellation;
+    private CancellationTokenSource? debounceCancellation;
+    private int requestNumber;
+    private bool disposed;
+    private string Title => isFavorites ? "Избранное" : "Моя библиотека";
+    private bool HasFilters => !string.IsNullOrWhiteSpace(search) || genreFilter.Length > 0 || status.HasValue;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isFavorites = IsFavorites;
+        if (previousMode == isFavorites) return;
+        previousMode = isFavorites;
+        search = "";
+        genreFilter = "";
+        status = null;
+        sort = isFavorites ? "newest" : "title";
+        await Task.WhenAll(LoadMetadata(), ReloadBooks());
+    }
+
+    private async Task LoadMetadata()
+    {
+        metadataError = null;
+        try
+        {
+            genres = (await Api.GetGenresAsync()).OrderBy(g => g.Name).ToList();
+            if (isFavorites)
+                favoriteCount = (await Api.GetBooksAsync(favorite: true)).Count;
+            else
+                statistics = await Api.GetStatisticsAsync();
+        }
+        catch (ApiException ex)
+        {
+            metadataError = ex.Message;
+        }
+    }
+
+    private async Task SearchChanged()
+    {
+        debounceCancellation?.Cancel();
+        debounceCancellation?.Dispose();
+        debounceCancellation = new();
+        requestCancellation?.Cancel();
+        requestNumber++;
+        var token = debounceCancellation.Token;
+        try
+        {
+            await Task.Delay(250, token);
+            await ReloadBooks();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task ReloadBooks()
+    {
+        debounceCancellation?.Cancel();
+        requestCancellation?.Cancel();
+        requestCancellation?.Dispose();
+        requestCancellation = new();
+        var token = requestCancellation.Token;
+        var currentRequest = ++requestNumber;
+        loading = true;
+        error = null;
+        try
+        {
+            int? genreId = int.TryParse(genreFilter, out var selectedGenre) ? selectedGenre : null;
+            var result = await Api.GetBooksAsync(search, genreId, status, sort, token, isFavorites ? true : null, genreFilter == "none");
+            if (!disposed && currentRequest == requestNumber) books = result;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (ApiException ex)
+        {
+            if (currentRequest == requestNumber) error = ex.Message;
+        }
+        finally
+        {
+            if (currentRequest == requestNumber) loading = false;
+        }
+    }
+
+    private async Task ResetFilters()
+    {
+        search = "";
+        genreFilter = "";
+        status = null;
+        await ReloadBooks();
+    }
+
+    private async Task ToggleFavorite(int id)
+    {
+        if (!favoriteBusy.Add(id)) return;
+        favoriteError = null;
+        try
+        {
+            var updated = await Api.ToggleFavoriteAsync(id);
+            if (isFavorites && !updated.IsFavorite)
+            {
+                books.RemoveAll(b => b.Id == id);
+                favoriteCount = Math.Max(0, favoriteCount - 1);
+            }
+            else
+            {
+                var index = books.FindIndex(b => b.Id == id);
+                if (index >= 0) books[index] = updated;
+            }
+        }
+        catch (ApiException ex)
+        {
+            favoriteError = ex.Message;
+        }
+        finally
+        {
+            favoriteBusy.Remove(id);
+        }
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        requestNumber++;
+        debounceCancellation?.Cancel();
+        debounceCancellation?.Dispose();
+        requestCancellation?.Cancel();
+        requestCancellation?.Dispose();
+    }
+}
+

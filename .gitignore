@@ -1,0 +1,30 @@
+# Build and editor output
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.log
+*.tmp
+**/node_modules/
+
+# Local secrets and operating system files
+.env
+.env.*
+!.env.example
+**/secrets.json
+**/appsettings.Local.json
+Thumbs.db
+.DS_Store
+
+# Personal library and uploaded covers (keep migrations and decorative assets)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+Pereplet.API/wwwroot/covers/
+
+# Local reports, screenshots, backups and auxiliary tools
+artifacts/

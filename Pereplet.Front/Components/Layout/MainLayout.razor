@@ -1,0 +1,62 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Navigation
+
+<div class="site-shell">
+    <header class="site-header">
+        <a class="wordmark" href="/" aria-label="Pereplet — главная">
+            <img class="wordmark-star" src="assets/images/derived/logo-star.png" alt="" width="34" height="38" />
+            <span class="wordmark-text">pereplet</span>
+        </a>
+        <nav class="main-nav" aria-label="Основное меню">
+            <NavLink href="/" Match="NavLinkMatch.All" class="@LibraryClass" target="_top">Библиотека</NavLink>
+            <NavLink href="/authors">Авторы</NavLink>
+            <NavLink href="/genres">Жанры</NavLink>
+            <NavLink href="/statistics">Статистика</NavLink>
+        </nav>
+        <a class="add-book" href="/books/new">
+            <span class="add-book-content">
+                <span class="add-book-icon" aria-hidden="true">+</span>
+                <span class="add-book-label">Добавить книгу</span>
+            </span>
+        </a>
+    </header>
+    <main class="parchment-panel" id="main-content">
+        <div class="panel-surface" aria-hidden="true">
+            <img class="panel-top" src="assets/images/derived/panel-top.png" alt="" />
+            <div class="panel-middle"></div>
+            <img class="panel-bottom" src="assets/images/derived/panel-bottom.png" alt="" />
+        </div>
+        <img class="outer-star star-right" src="assets/images/derived/decorative-star.png" alt="" />
+        <img class="outer-star star-left" src="assets/images/derived/decorative-star.png" alt="" />
+        <img class="outer-star star-tiny" src="assets/images/derived/decorative-star.png" alt="" />
+        <img class="corner-branch corner-left" src="assets/images/derived/corner-left.png" alt="" />
+        <img class="corner-branch corner-right" src="assets/images/derived/corner-right.png" alt="" />
+        <div class="panel-content">
+            <nav class="library-shortcuts" aria-label="Читательский дневник">
+                <NavLink href="/favorites"><img src="assets/icons/heart-outline.svg" alt="" />Избранное</NavLink>
+                <NavLink href="/bookmarks"><img src="assets/icons/stat-reading.svg" alt="" />Закладки</NavLink>
+            </nav>
+            @Body
+        </div>
+    </main>
+</div>
+<div id="blazor-error-ui" data-nosnippet role="alert">
+    Не удалось обновить страницу. <a href="." class="reload">Перезагрузить</a>
+    <button type="button" class="dismiss" aria-label="Закрыть">×</button>
+</div>
+
+
+
+
+@code {
+    private string? LibraryClass
+    {
+        get
+        {
+            var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0];
+            if (path.StartsWith("books/") || path == "favorites" || path == "bookmarks")
+                return "active";
+            return null;
+        }
+    }
+}

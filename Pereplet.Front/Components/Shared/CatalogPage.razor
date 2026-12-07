@@ -1,0 +1,196 @@
+@inject ApiService Api
+
+<PageTitle>@Title — pereplet</PageTitle>
+<PageHeading Title="@Title">
+    <button class="ornate-button" @onclick="() => Open(null, false)">
+        <span aria-hidden="true">+</span>
+        @(IsAuthor ? "Добавить автора" : "Добавить жанр")
+    </button>
+</PageHeading>
+<div class="library-toolbar catalog-toolbar" role="search">
+    <label class="search-field">
+        <span class="sr-only">@(IsAuthor ? "Поиск по имени автора" : "Поиск жанра")</span>
+        <img src="assets/icons/search-icon.svg" alt="" />
+        <input type="search" placeholder="@(IsAuthor ? "Поиск по имени автора" : "Поиск по названию жанра")" @bind="search" @bind:event="oninput" />
+    </label>
+    <label class="select-field">
+        <span class="sr-only">Сортировка</span>
+        <select @bind="descending">
+            <option value="false">По алфавиту: А — Я</option>
+            <option value="true">По алфавиту: Я — А</option>
+        </select>
+    </label>
+</div>
+@if (message is not null)
+{
+    <p class="library-message" role="status">@message</p>
+}
+@if (error is not null)
+{
+    <p class="api-error" role="alert">@error <button class="plain-button" @onclick="Load">Повторить</button></p>
+}
+@if (loading)
+{
+    <p class="library-message" role="status">Загрузка…</p>
+}
+else if (error is null && Visible.Count == 0)
+{
+    <div class="empty-state" role="status">
+        <p>@(search.Length > 0 ? "Ничего не найдено" : IsAuthor ? "Здесь будут ваши авторы" : "Здесь будут ваши жанры")</p>
+        <span>@(search.Length > 0 ? "Попробуйте изменить поисковый запрос." : "Добавьте первую запись с помощью кнопки вверху.")</span>
+    </div>
+}
+else
+{
+    <div class="@(IsAuthor ? "author-list" : "genre-grid")">
+        @foreach (var entry in Visible)
+        {
+            <article class="@(IsAuthor ? "author-row" : "genre-card")" @key="entry.Id">
+                @if (IsAuthor)
+                {
+                    <div class="author-monogram" aria-hidden="true">@Monogram(entry.Name)</div>
+                }
+                else
+                {
+                    <img class="genre-ornament" src="assets/images/derived/heading-branch.png" alt="" />
+                }
+                <div class="catalog-details">
+                    <h2>@entry.Name</h2>
+                    <p>Книг в библиотеке: @entry.Count</p>
+                </div>
+                <div class="catalog-actions">
+                    <button class="icon-button" @onclick="() => Open(entry, false)" aria-label="Редактировать: @entry.Name">
+                        <img src="assets/icons/edit-icon.svg" alt="" />
+                    </button>
+                    <button class="icon-button" @onclick="() => Open(entry, true)" aria-label="Удалить: @entry.Name">
+                        <img src="assets/icons/delete-icon.svg" alt="" />
+                    </button>
+                </div>
+            </article>
+        }
+    </div>
+}
+@if (dialogOpen)
+{
+    <EntityDialog Title="@DialogTitle" Name="@(selected?.Name ?? "")" Details="@selected?.Details"
+                  IsAuthor="@IsAuthor" Delete="@deleting" Busy="@busy" Error="@dialogError"
+                  OnCancel="Close" OnSubmit="Save" />
+}
+
+@code {
+    [Parameter] public bool IsAuthor { get; set; }
+    private record Entry(int Id, string Name, string? Details, int Count);
+    private List<Entry> entries = [];
+    private string search = "";
+    private bool descending;
+    private bool loading = true;
+    private bool dialogOpen;
+    private bool deleting;
+    private bool busy;
+    private string? error;
+    private string? dialogError;
+    private string? message;
+    private Entry? selected;
+    private string Title => IsAuthor ? "Авторы" : "Жанры";
+
+    private List<Entry> Visible
+    {
+        get
+        {
+            var filtered = entries.Where(entry => entry.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase));
+            return descending
+                ? filtered.OrderByDescending(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase).ToList()
+                : filtered.OrderBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+    }
+
+    private string DialogTitle
+    {
+        get
+        {
+            if (deleting) return "Подтверждение удаления";
+            if (selected is null) return IsAuthor ? "Добавить автора" : "Добавить жанр";
+            return IsAuthor ? "Редактировать автора" : "Редактировать жанр";
+        }
+    }
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            if (IsAuthor)
+                entries = (await Api.GetAuthorsAsync()).Select(a => new Entry(a.Id, a.Name, a.Biography, a.BookCount)).ToList();
+            else
+                entries = (await Api.GetGenresAsync()).Select(g => new Entry(g.Id, g.Name, g.Description, g.BookCount)).ToList();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void Open(Entry? entry, bool delete)
+    {
+        selected = entry;
+        deleting = delete;
+        dialogError = null;
+        dialogOpen = true;
+        message = null;
+    }
+
+    private void Close()
+    {
+        if (!busy) dialogOpen = false;
+    }
+
+    private async Task Save((string Name, string? Details) values)
+    {
+        if (busy) return;
+        busy = true;
+        dialogError = null;
+        try
+        {
+            if (deleting)
+            {
+                if (IsAuthor) await Api.DeleteAuthorAsync(selected!.Id);
+                else await Api.DeleteGenreAsync(selected!.Id);
+            }
+            else if (IsAuthor)
+            {
+                await Api.SaveAuthorAsync(selected?.Id, new(values.Name, values.Details));
+            }
+            else
+            {
+                await Api.SaveGenreAsync(selected?.Id, new(values.Name, values.Details));
+            }
+            dialogOpen = false;
+            message = deleting ? "Запись удалена." : "Изменения сохранены.";
+            await Load();
+        }
+        catch (ApiException ex)
+        {
+            dialogError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string Monogram(string name)
+    {
+        var letters = name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(part => part.Any(char.IsLetter))
+            .Take(2)
+            .Select(part => char.ToUpperInvariant(part.First(char.IsLetter)));
+        return string.Concat(letters);
+    }
+}

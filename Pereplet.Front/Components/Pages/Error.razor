@@ -1,0 +1,20 @@
+@page "/Error"
+@using System.Diagnostics
+
+<PageTitle>Ошибка — pereplet</PageTitle>
+<PageHeading Title="Не удалось открыть страницу" />
+<p>Попробуйте обновить страницу или вернуться в <a href="/">библиотеку</a>.</p>
+@if (requestId is not null)
+{
+    <p class="muted">Код ошибки: @requestId</p>
+}
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+    private string? requestId;
+
+    protected override void OnInitialized()
+    {
+        requestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+    }
+}

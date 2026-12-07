@@ -1,0 +1,76 @@
+@page "/bookmarks"
+@inject ApiService Api
+
+<PageTitle>Электронные закладки — pereplet</PageTitle>
+<PageHeading Title="Электронные закладки">
+    <p class="heading-count"><img src="assets/icons/stat-read.svg" alt="" />Книг с закладкой: @books.Count</p>
+</PageHeading>
+<p class="page-intro">Книги, которые вы читаете, и место, на котором остановились.</p>
+@if (error is not null)
+{
+    <p class="api-error" role="alert">@error <button class="plain-button" @onclick="Load">Повторить</button></p>
+}
+else if (loading)
+{
+    <p role="status">Загружаем закладки…</p>
+}
+else if (books.Count == 0)
+{
+    <div class="empty-state" role="status">
+        <p>Пока нет электронных закладок</p>
+        <span>Сохраните страницу, главу или заметку о месте остановки в карточке книги.</span>
+        <div><a href="/">В библиотеку</a></div>
+    </div>
+}
+else
+{
+    <div class="bookmark-list">
+        @foreach (var book in books)
+        {
+            <article class="bookmark-row" @key="book.Id">
+                <a class="bookmark-cover" href="/books/@book.Id"><BookCover Book="book" /></a>
+                <div class="bookmark-book">
+                    <h2><a href="/books/@book.Id">@book.Title</a></h2>
+                    <p>@book.AuthorName</p>
+                    <span class="reading-status @book.StatusClass">@book.StatusLabel</span>
+                </div>
+                <div class="bookmark-position">
+                    <img src="assets/icons/stat-reading.svg" alt="" />
+                    <div>
+                        @if (book.BookmarkPage.HasValue) { <p>Страница: @book.BookmarkPage</p> }
+                        @if (!string.IsNullOrWhiteSpace(book.BookmarkChapter)) { <p>Глава: @book.BookmarkChapter</p> }
+                        @if (!string.IsNullOrWhiteSpace(book.BookmarkNote)) { <p class="preserve-lines"><em>@book.BookmarkNote</em></p> }
+                    </div>
+                </div>
+                <a class="ornate-button" href="/books/@book.Id">Продолжить чтение</a>
+            </article>
+        }
+    </div>
+}
+
+@code {
+    private List<BookDto> books = [];
+    private bool loading = true;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            books = (await Api.GetBooksAsync(sort: "title")).Where(b => b.HasBookmark).ToList();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}
+

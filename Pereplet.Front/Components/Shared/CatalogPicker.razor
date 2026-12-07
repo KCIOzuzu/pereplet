@@ -1,0 +1,104 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="catalog-picker @(open ? "is-open" : "")">
+    <input @ref="input" id="@InputId" type="text" autocomplete="off" role="combobox"
+           value="@Text" aria-autocomplete="list" aria-expanded="@(open ? "true" : "false")"
+           aria-controls="@(InputId + "-options")" aria-activedescendant="@ActiveId"
+           @oninput="InputChanged" @onfocusin="Show" @onclick="Show" @onblur="Close" @onkeydown="KeyDown" />
+    @if (open)
+    {
+        <div id="@(InputId + "-options")" class="catalog-options" role="listbox" aria-label="Варианты выбора">
+            @for (int i = 0; i < Options.Count; i++)
+            {
+                var index = i;
+                var option = Options[i];
+                <button type="button" id="@(InputId + "-option-" + i)" role="option"
+                        aria-selected="@(activeIndex == i ? "true" : "false")"
+                        @onmousedown:preventDefault @onpointerdown:preventDefault @onclick="() => Choose(index)">
+                    @(option.Id == 0 ? $"{NewLabel} „{option.Name}“" : option.Name)
+                </button>
+            }
+            @if (Options.Count == 0)
+            {
+                <p>Введите название для поиска или добавления.</p>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string InputId { get; set; } = "";
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public string NewLabel { get; set; } = "Добавить";
+    [Parameter] public List<CatalogOption> Items { get; set; } = [];
+    [Parameter] public EventCallback<(int? Id, string Text)> Changed { get; set; }
+    private bool open;
+    private int activeIndex = -1;
+    private ElementReference input;
+    private IJSObjectReference? module;
+    private string? ActiveId => open && activeIndex >= 0 ? $"{InputId}-option-{activeIndex}" : null;
+
+    private List<CatalogOption> Options
+    {
+        get
+        {
+            var text = Text.Trim();
+            var result = Items.Where(item => item.Name.Contains(text, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (text.Length > 0 && !Items.Any(item => string.Equals(item.Name.Trim(), text, StringComparison.OrdinalIgnoreCase)))
+                result.Add(new(0, text));
+            return result;
+        }
+    }
+
+    private async Task InputChanged(ChangeEventArgs args)
+    {
+        open = true;
+        activeIndex = -1;
+        await Changed.InvokeAsync((null, args.Value?.ToString() ?? ""));
+    }
+
+    private void Show() { open = true; activeIndex = -1; }
+    private void Close() { open = false; activeIndex = -1; }
+
+    private async Task Choose(int index)
+    {
+        var options = Options;
+        if (index < 0 || index >= options.Count) return;
+        var item = options[index];
+        Close();
+        await Changed.InvokeAsync((item.Id == 0 ? null : item.Id, item.Name));
+    }
+
+    private async Task KeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape") { Close(); return; }
+        if (args.Key == "ArrowDown" || args.Key == "ArrowUp")
+        {
+            open = true;
+            var count = Options.Count;
+            if (count > 0) activeIndex = args.Key == "ArrowDown"
+                ? (activeIndex + 1) % count : (activeIndex <= 0 ? count - 1 : activeIndex - 1);
+        }
+        else if (args.Key == "Enter" && open)
+        {
+            await Choose(activeIndex < 0 ? 0 : activeIndex);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./dialog.js");
+            await module.InvokeVoidAsync("bindCatalogInput", input);
+        }
+        if (open && module is not null) await module.InvokeVoidAsync("positionCatalogOptions", input);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is null) return;
+        try { await module.DisposeAsync(); } catch (JSDisconnectedException) { }
+    }
+}
