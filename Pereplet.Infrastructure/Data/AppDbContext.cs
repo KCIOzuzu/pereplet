@@ -52,7 +52,7 @@ public class AppDbContext : DbContext
                 "BookmarkPage IS NULL OR (BookmarkPage > 0 AND (PageCount IS NULL OR BookmarkPage <= PageCount))");
 
             t.HasCheckConstraint("CK_Status",
-                "Status IN (0, 1, 2)");
+                "Status IN (0, 1, 2, 3)");
 
             t.HasCheckConstraint("CK_ReadingDates",
                 "FinishDate IS NULL OR StartDate IS NULL OR FinishDate >= StartDate");

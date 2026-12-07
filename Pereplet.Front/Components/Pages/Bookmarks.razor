@@ -5,7 +5,7 @@
 <PageHeading Title="Электронные закладки">
     <p class="heading-count"><img src="assets/icons/stat-read.svg" alt="" />Книг с закладкой: @books.Count</p>
 </PageHeading>
-<p class="page-intro">Книги, которые вы читаете, и место, на котором остановились.</p>
+<p class="page-intro">Книги с сохранённой закладкой и место, на котором вы остановились.</p>
 @if (error is not null)
 {
     <p class="api-error" role="alert">@error <button class="plain-button" @onclick="Load">Повторить</button></p>
@@ -42,7 +42,7 @@ else
                         @if (!string.IsNullOrWhiteSpace(book.BookmarkNote)) { <p class="preserve-lines"><em>@book.BookmarkNote</em></p> }
                     </div>
                 </div>
-                <a class="ornate-button" href="/books/@book.Id">Продолжить чтение</a>
+                <a class="ornate-button" href="/books/@book.Id">@(book.Status == ReadingStatus.Abandoned ? "Открыть книгу" : "Продолжить чтение")</a>
             </article>
         }
     </div>

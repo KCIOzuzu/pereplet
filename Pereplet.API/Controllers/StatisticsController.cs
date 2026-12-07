@@ -40,6 +40,7 @@ public class StatisticsController : ControllerBase
             books.Count(b => b.Status == ReadingStatus.Read),
             books.Count(b => b.Status == ReadingStatus.Reading),
             books.Count(b => b.Status == ReadingStatus.WantToRead),
+            books.Count(b => b.Status == ReadingStatus.Abandoned),
             genres
         );
 

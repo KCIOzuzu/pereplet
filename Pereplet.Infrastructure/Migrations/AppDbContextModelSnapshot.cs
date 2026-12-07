@@ -112,7 +112,7 @@ namespace Pereplet.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_ReadingDates", "FinishDate IS NULL OR StartDate IS NULL OR FinishDate >= StartDate");
 
-                            t.HasCheckConstraint("CK_Status", "Status IN (0, 1, 2)");
+                            t.HasCheckConstraint("CK_Status", "Status IN (0, 1, 2, 3)");
                         });
                 });
 

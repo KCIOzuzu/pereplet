@@ -52,9 +52,10 @@
             <span class="sr-only">Статус чтения</span>
             <select @bind="status" @bind:after="ReloadBooks">
                 <option value="">Статус: все</option>
-                <option value="2">Прочитано</option>
-                <option value="1">Читаю</option>
-                <option value="0">Хочу прочитать</option>
+                <option value="@ReadingStatus.Read">Прочитано</option>
+                <option value="@ReadingStatus.Reading">Читаю</option>
+                <option value="@ReadingStatus.WantToRead">Хочу прочитать</option>
+                <option value="@ReadingStatus.Abandoned">Заброшено</option>
             </select>
         </label>
     }
@@ -119,7 +120,7 @@ else if (error is null)
     private string search = "";
     private string sort = "title";
     private string genreFilter = "";
-    private int? status;
+    private ReadingStatus? status;
     private string? error;
     private string? metadataError;
     private string? favoriteError;

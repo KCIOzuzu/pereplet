@@ -7,7 +7,7 @@ public record BookDto(
     int? PublicationYear,
     int? PageCount,
     string? CoverPath,
-    int Status,
+    ReadingStatus Status,
     bool IsFavorite,
     int? Rating,
     string? Notes,
@@ -24,15 +24,17 @@ public record BookDto(
 {
     public string StatusLabel => Status switch
     {
-        2 => "Прочитано",
-        1 => "Читаю",
+        ReadingStatus.Read => "Прочитано",
+        ReadingStatus.Reading => "Читаю",
+        ReadingStatus.Abandoned => "Заброшено",
         _ => "Хочу прочитать"
     };
 
     public string StatusClass => Status switch
     {
-        2 => "status-read",
-        1 => "status-reading",
+        ReadingStatus.Read => "status-read",
+        ReadingStatus.Reading => "status-reading",
+        ReadingStatus.Abandoned => "status-abandoned",
         _ => "status-planned"
     };
 

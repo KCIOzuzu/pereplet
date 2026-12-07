@@ -312,6 +312,12 @@ h1 {
     background: #bc919388;
 }
 
+.status-abandoned,
+.detail-status select.status-abandoned {
+    background: #D8D0DB;
+    color: #635269;
+}
+
 .library-message {
     color: #684e3b;
     font-size: 16px;
@@ -1378,7 +1384,7 @@ fieldset {
     justify-content: space-between;
     align-items: center;
     gap: 20px;
-    padding: 16px 0;
+    padding: 12px 0;
     border-bottom: 1px solid #bba07b88;
 }
 

@@ -12,8 +12,8 @@ public class BookRequest : IValidatableObject
     [Range(1, int.MaxValue, ErrorMessage = "Количество страниц должно быть положительным.")]
     public int? PageCount { get; set; }
 
-    [Range(0, 2, ErrorMessage = "Выберите статус чтения.")]
-    public int Status { get; set; }
+    [EnumDataType(typeof(ReadingStatus), ErrorMessage = "Выберите статус чтения.")]
+    public ReadingStatus Status { get; set; }
     public bool IsFavorite { get; set; }
 
     [Range(1, 5, ErrorMessage = "Оценка должна быть от 1 до 5.")]

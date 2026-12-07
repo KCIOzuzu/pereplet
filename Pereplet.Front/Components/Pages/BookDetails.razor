@@ -28,10 +28,11 @@ else
                 <h1>@book.Title</h1>
                 <label class="detail-status">
                     <span class="sr-only">Статус чтения</span>
-                    <select @bind="selectedStatus" @bind:after="SaveStatus" disabled="@busy">
-                        <option value="0">Хочу прочитать</option>
-                        <option value="1">Читаю</option>
-                        <option value="2">Прочитано</option>
+                    <select class="@book.StatusClass" @bind="selectedStatus" @bind:after="SaveStatus" disabled="@busy">
+                        <option value="@ReadingStatus.WantToRead">Хочу прочитать</option>
+                        <option value="@ReadingStatus.Reading">Читаю</option>
+                        <option value="@ReadingStatus.Read">Прочитано</option>
+                        <option value="@ReadingStatus.Abandoned">Заброшено</option>
                     </select>
                 </label>
             </div>
@@ -146,7 +147,7 @@ else
     private bool loading = true;
     private bool busy;
     private bool confirmDelete;
-    private int selectedStatus;
+    private ReadingStatus selectedStatus;
     private string? error;
     private string? deleteError;
     private string? message;

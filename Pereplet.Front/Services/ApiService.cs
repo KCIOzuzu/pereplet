@@ -13,13 +13,13 @@ public class ApiService(IHttpClientFactory factory)
     public Task<StatisticsDto?> GetStatisticsAsync() => SendAsync<StatisticsDto>(HttpMethod.Get, "api/statistics");
 
     public async Task<List<BookDto>> GetBooksAsync(string? search = null, int? genreId = null,
-        int? status = null, string sort = "title", CancellationToken cancellationToken = default, bool? favorite = null, bool withoutGenre = false)
+        ReadingStatus? status = null, string sort = "title", CancellationToken cancellationToken = default, bool? favorite = null, bool withoutGenre = false)
     {
         var query = $"api/books?sort={Uri.EscapeDataString(sort)}";
         if (!string.IsNullOrWhiteSpace(search)) query += $"&search={Uri.EscapeDataString(search.Trim())}";
         if (withoutGenre) query += "&withoutGenre=true";
         else if (genreId.HasValue) query += $"&genreId={genreId}";
-        if (status.HasValue) query += $"&status={status}";
+        if (status.HasValue) query += $"&status={(int)status.Value}";
         if (favorite.HasValue) query += $"&favorite={favorite.Value.ToString().ToLowerInvariant()}";
         return await SendAsync<List<BookDto>>(HttpMethod.Get, query, cancellationToken: cancellationToken) ?? [];
     }

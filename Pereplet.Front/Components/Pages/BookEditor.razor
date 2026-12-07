@@ -68,9 +68,10 @@ else
                 <label class="editor-field">
                     Статус чтения
                     <InputSelect id="book-status" @bind-Value="model.Status">
-                        <option value="0">Хочу прочитать</option>
-                        <option value="1">Читаю</option>
-                        <option value="2">Прочитано</option>
+                        <option value="@ReadingStatus.WantToRead">Хочу прочитать</option>
+                        <option value="@ReadingStatus.Reading">Читаю</option>
+                        <option value="@ReadingStatus.Read">Прочитано</option>
+                        <option value="@ReadingStatus.Abandoned">Заброшено</option>
                     </InputSelect>
                 </label>
                 <label class="editor-field">

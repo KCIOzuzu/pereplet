@@ -5,6 +5,7 @@ public record StatisticsDto(
     int ReadBooks,
     int ReadingBooks,
     int WantToReadBooks,
+    int AbandonedBooks,
     List<GenreStatisticsDto> Genres
 );
 
