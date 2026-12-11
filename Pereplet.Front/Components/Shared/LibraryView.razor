@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject ApiService Api
+@inject NavigationManager Navigation
 
 <PageTitle>@Title — pereplet</PageTitle>
 <PageHeading Title="@Title">
@@ -33,11 +34,11 @@
     <label class="search-field">
         <span class="sr-only">Поиск по названию или автору</span>
         <img src="assets/icons/search-icon.svg" alt="" />
-        <input type="search" placeholder="Поиск по названию или автору" @bind="search" @bind:event="oninput" @bind:after="SearchChanged" />
+        <input type="search" placeholder="Поиск по названию или автору" @bind="search" @bind:event="oninput" @bind:after="ChangeFilters" />
     </label>
     <label class="select-field">
         <span class="sr-only">Жанр</span>
-        <select @bind="genreFilter" @bind:after="ReloadBooks">
+        <select @bind="genreFilter" @bind:after="ChangeFilters">
             <option value="">Жанр: все</option>
             <option value="none">Без жанра</option>
             @foreach (var genre in genres)
@@ -50,7 +51,7 @@
     {
         <label class="select-field">
             <span class="sr-only">Статус чтения</span>
-            <select @bind="status" @bind:after="ReloadBooks">
+            <select @bind="status" @bind:after="ChangeFilters">
                 <option value="">Статус: все</option>
                 <option value="@ReadingStatus.Read">Прочитано</option>
                 <option value="@ReadingStatus.Reading">Читаю</option>
@@ -61,7 +62,7 @@
     }
     <label class="select-field sort-field">
         <span class="sr-only">Сортировка</span>
-        <select @bind="sort" @bind:after="ReloadBooks">
+        <select @bind="sort" @bind:after="ChangeFilters">
             <option value="title">Сортировка: по названию</option>
             <option value="author">Сортировка: по автору</option>
             <option value="rating">По оценке</option>
@@ -107,13 +108,17 @@ else if (error is null)
     <div class="book-grid" aria-label="Книги библиотеки">
         @foreach (var book in books)
         {
-            <BookCard Book="book" Busy="@favoriteBusy.Contains(book.Id)" OnFavorite="ToggleFavorite" @key="book.Id" />
+            <BookCard Book="book" ReturnUrl="@ReturnUrl" Busy="@favoriteBusy.Contains(book.Id)" OnFavorite="ToggleFavorite" @key="book.Id" />
         }
     </div>
 }
 
 @code {
     [Parameter] public bool IsFavorites { get; set; }
+    [SupplyParameterFromQuery(Name = "search")] public string? SearchQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "genre")] public string? GenreQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "sort")] public string? SortQuery { get; set; }
     private StatisticsDto? statistics;
     private List<BookDto> books = [];
     private List<GenreDto> genres = [];
@@ -130,22 +135,28 @@ else if (error is null)
     private int favoriteCount;
     private readonly HashSet<int> favoriteBusy = [];
     private CancellationTokenSource? requestCancellation;
-    private CancellationTokenSource? debounceCancellation;
+    private string? appliedSearch;
     private int requestNumber;
     private bool disposed;
     private string Title => isFavorites ? "Избранное" : "Моя библиотека";
+    private string ReturnUrl => new Uri(Navigation.Uri).PathAndQuery;
     private bool HasFilters => !string.IsNullOrWhiteSpace(search) || genreFilter.Length > 0 || status.HasValue;
 
     protected override async Task OnParametersSetAsync()
     {
         isFavorites = IsFavorites;
-        if (previousMode == isFavorites) return;
+        var modeChanged = previousMode != isFavorites;
         previousMode = isFavorites;
-        search = "";
-        genreFilter = "";
-        status = null;
-        sort = isFavorites ? "newest" : "title";
-        await Task.WhenAll(LoadMetadata(), ReloadBooks());
+        search = SearchQuery ?? "";
+        genreFilter = GenreQuery == "none" || int.TryParse(GenreQuery, out var genreId) && genreId > 0
+            ? GenreQuery! : "";
+        status = !isFavorites && Enum.TryParse<ReadingStatus>(StatusQuery, out var selectedStatus)
+            && Enum.IsDefined(selectedStatus) ? selectedStatus : null;
+        sort = SortQuery is "title" or "author" or "rating" or "newest" or "oldest"
+            ? SortQuery : isFavorites ? "newest" : "title";
+        var debounceSearch = !modeChanged && appliedSearch != search;
+        appliedSearch = search;
+        await Task.WhenAll(modeChanged ? LoadMetadata() : Task.CompletedTask, LoadBooks(debounceSearch));
     }
 
     private async Task LoadMetadata()
@@ -165,25 +176,24 @@ else if (error is null)
         }
     }
 
-    private async Task SearchChanged()
+    private Task ChangeFilters()
     {
-        debounceCancellation?.Cancel();
-        debounceCancellation?.Dispose();
-        debounceCancellation = new();
-        requestCancellation?.Cancel();
-        requestNumber++;
-        var token = debounceCancellation.Token;
-        try
+        var uri = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
         {
-            await Task.Delay(250, token);
-            await ReloadBooks();
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            ["search"] = string.IsNullOrEmpty(search) ? null : search,
+            ["genre"] = genreFilter.Length == 0 ? null : genreFilter,
+            ["status"] = status?.ToString(),
+            ["sort"] = sort == (isFavorites ? "newest" : "title") ? null : sort
+        });
+        if (uri == Navigation.Uri) return ReloadBooks();
+        Navigation.NavigateTo(uri, replace: true);
+        return Task.CompletedTask;
     }
 
-    private async Task ReloadBooks()
+    private Task ReloadBooks() => LoadBooks(false);
+
+    private async Task LoadBooks(bool debounceSearch)
     {
-        debounceCancellation?.Cancel();
         requestCancellation?.Cancel();
         requestCancellation?.Dispose();
         requestCancellation = new();
@@ -193,6 +203,7 @@ else if (error is null)
         error = null;
         try
         {
+            if (debounceSearch) await Task.Delay(250, token);
             int? genreId = int.TryParse(genreFilter, out var selectedGenre) ? selectedGenre : null;
             var result = await Api.GetBooksAsync(search, genreId, status, sort, token, isFavorites ? true : null, genreFilter == "none");
             if (!disposed && currentRequest == requestNumber) books = result;
@@ -213,7 +224,7 @@ else if (error is null)
         search = "";
         genreFilter = "";
         status = null;
-        await ReloadBooks();
+        await ChangeFilters();
     }
 
     private async Task ToggleFavorite(int id)
@@ -248,8 +259,6 @@ else if (error is null)
     {
         disposed = true;
         requestNumber++;
-        debounceCancellation?.Cancel();
-        debounceCancellation?.Dispose();
         requestCancellation?.Cancel();
         requestCancellation?.Dispose();
     }

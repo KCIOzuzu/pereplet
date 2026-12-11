@@ -3,7 +3,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@(book?.Title ?? "Книга") — pereplet</PageTitle>
-<a class="back-link" href="/">‹ К моей библиотеке</a>
+<a class="back-link" href="@BackUrl">‹ @BackLabel</a>
 @if (loading)
 {
     <p role="status">Загружаем книгу…</p>
@@ -20,7 +20,7 @@ else
     <div class="book-page">
         <aside class="detail-cover">
             <BookCover Book="book" />
-            <a class="plain-button" href="/books/@Id/edit"><img src="assets/icons/edit-icon.svg" alt="" />Редактировать</a>
+            <a class="plain-button" href="@LibraryNavigation.BookUrl(Id, BackUrl, edit: true)"><img src="assets/icons/edit-icon.svg" alt="" />Редактировать</a>
             <button class="text-button" @onclick="() => confirmDelete = true" disabled="@busy"><img src="assets/icons/delete-icon.svg" alt="" />Удалить книгу</button>
         </aside>
         <div class="detail-main">
@@ -141,6 +141,14 @@ else
 
 @code {
     [Parameter] public int Id { get; set; }
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    private string BackUrl => LibraryNavigation.ReturnUrl(ReturnUrl);
+    private string BackLabel => BackUrl.Split('?', 2)[0] switch
+    {
+        "/favorites" => "К избранному",
+        "/bookmarks" => "К закладкам",
+        _ => "К моей библиотеке"
+    };
     private BookDto? book;
     private BookRequest editModel = new();
     private string? editing;
@@ -252,7 +260,7 @@ else
         try
         {
             await Api.DeleteBookAsync(Id);
-            Navigation.NavigateTo("/");
+            Navigation.NavigateTo(BackUrl);
         }
         catch (ApiException ex) { deleteError = ex.Message; }
         finally { busy = false; }

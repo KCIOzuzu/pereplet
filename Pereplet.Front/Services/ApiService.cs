@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.WebUtilities;
 using Pereplet.Front.Models;
 
 namespace Pereplet.Front.Services;
@@ -64,10 +65,12 @@ public class ApiService(IHttpClientFactory factory)
     public Task DeleteAuthorAsync(int id) => SendAsync<object>(HttpMethod.Delete, $"api/authors/{id}");
     public Task DeleteGenreAsync(int id) => SendAsync<object>(HttpMethod.Delete, $"api/genres/{id}");
 
-    public string? GetCoverUrl(string? coverPath)
+    public string? GetCoverUrl(string? coverPath, string? coverVersion = null)
     {
         if (string.IsNullOrWhiteSpace(coverPath) || !Uri.TryCreate(_client.BaseAddress!, coverPath, out var uri)) return null;
-        return uri.Scheme is "http" or "https" ? uri.AbsoluteUri : null;
+        if (uri.Scheme is not ("http" or "https")) return null;
+        return string.IsNullOrWhiteSpace(coverVersion)
+            ? uri.AbsoluteUri : QueryHelpers.AddQueryString(uri.AbsoluteUri, "v", coverVersion);
     }
 
     private async Task<T?> SendAsync<T>(HttpMethod method, string path, object? body = null,

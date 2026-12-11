@@ -6,7 +6,7 @@
 @inject IJSRuntime JS
 
 <PageTitle>@Title — pereplet</PageTitle>
-<a class="back-link" href="@(Id.HasValue ? $"/books/{Id}" : "/")">‹ @(Id.HasValue ? "К книге" : "К библиотеке")</a>
+<a class="back-link" href="@CancelUrl">‹ @(Id.HasValue ? "К книге" : "К библиотеке")</a>
 <PageHeading Title="@Title" />
 
 @if (loading)
@@ -96,20 +96,23 @@ else
         @if (savedBookId.HasValue)
         {
             <p class="save-notice" role="status">Книга уже сохранена. Повторная попытка отправит только обложку.
-                <a href="/books/@savedBookId">Открыть сохранённую книгу</a>
+                <a href="@LibraryNavigation.BookUrl(savedBookId.Value, ReturnUrl)">Открыть сохранённую книгу</a>
             </p>
         }
         <div class="form-footer">
             <button type="submit" class="ornate-button" disabled="@(busy || coverError is not null)">
                 @(busy ? "Сохранение…" : savedBookId.HasValue ? "Повторить загрузку обложки" : "Сохранить")
             </button>
-            <a class="plain-button" href="/">Отмена</a>
+            <a class="plain-button" href="@CancelUrl">Отмена</a>
         </div>
     </EditForm>
 }
 
 @code {
     [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    private string CancelUrl => Id.HasValue
+        ? LibraryNavigation.BookUrl(Id.Value, ReturnUrl) : LibraryNavigation.ReturnUrl(ReturnUrl);
     private string Title => Id.HasValue ? "Редактирование книги" : "Добавление книги";
     private BookRequest model = new();
     private BookDto? currentBook;
@@ -249,7 +252,7 @@ else
                 await using var stream = selectedFile.OpenReadStream(MaximumCoverSize);
                 await Api.UploadCoverAsync(savedBookId.Value, stream, selectedFile.Name);
             }
-            Navigation.NavigateTo($"/books/{savedBookId}");
+            Navigation.NavigateTo(LibraryNavigation.BookUrl(savedBookId.Value, ReturnUrl));
         }
         catch (ApiException ex)
         {

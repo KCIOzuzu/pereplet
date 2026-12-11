@@ -1,6 +1,6 @@
 @inject ApiService Api
 
-@if (!failed && Api.GetCoverUrl(Book.CoverPath) is { } url)
+@if (!failed && coverUrl is { } url)
 {
     <img class="book-cover" src="@url" alt="Обложка книги «@Book.Title»" loading="lazy" @onerror="() => failed = true" />
 }
@@ -16,12 +16,13 @@ else
 @code {
     [Parameter, EditorRequired] public BookDto Book { get; set; } = default!;
     private bool failed;
-    private string? previousPath;
+    private string? coverUrl;
 
     protected override void OnParametersSet()
     {
-        if (previousPath == Book.CoverPath) return;
-        previousPath = Book.CoverPath;
+        var currentUrl = Api.GetCoverUrl(Book.CoverPath, Book.CoverVersion);
+        if (coverUrl == currentUrl) return;
+        coverUrl = currentUrl;
         failed = false;
     }
 }

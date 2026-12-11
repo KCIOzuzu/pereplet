@@ -22,7 +22,8 @@ public record BookDto(
     int AuthorId,
     string AuthorName,
     int? GenreId,
-    string? GenreName
+    string? GenreName,
+    string? CoverVersion = null
 );
 
 public record BookRequest(

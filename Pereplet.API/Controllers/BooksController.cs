@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.AspNetCore.Mvc;
 using Pereplet.API.DTOs;
 using Pereplet.Domain.Entities;
+using Pereplet.Domain.Exceptions;
 using Pereplet.Domain.Enums;
 using Pereplet.Domain.Repositories;
 
@@ -110,6 +111,10 @@ public class BooksController : ControllerBase
                 await _repository.AddAsync(book);
             });
         }
+        catch (DuplicateBookException ex)
+        {
+            return Conflict(ex.Message);
+        }
         catch (DbUpdateException ex)
             when (ex.InnerException is SqliteException
                 { SqliteExtendedErrorCode: 2067 })
@@ -148,6 +153,10 @@ public class BooksController : ControllerBase
 
                 await _repository.UpdateAsync(book);
             });
+        }
+        catch (DuplicateBookException ex)
+        {
+            return Conflict(ex.Message);
         }
         catch (DbUpdateException ex)
             when (ex.InnerException is SqliteException
@@ -374,7 +383,7 @@ public class BooksController : ControllerBase
     }
 
     // Преобразование сущности в DTO
-    private static BookDto ToDto(Book book)
+    private BookDto ToDto(Book book)
     {
         return new BookDto(
             book.Id,
@@ -396,8 +405,26 @@ public class BooksController : ControllerBase
             book.AuthorId,
             book.Author.Name,
             book.GenreId,
-            book.Genre?.Name
+            book.Genre?.Name,
+            GetCoverVersion(book.CoverPath)
         );
+    }
+
+    private string? GetCoverVersion(string? coverPath)
+    {
+        if (string.IsNullOrWhiteSpace(coverPath)) return null;
+
+        try
+        {
+            var file = new FileInfo(Path.Combine(
+                _environment.WebRootPath, "covers", Path.GetFileName(coverPath)));
+            return file.Exists ? $"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}" : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "Не удалось получить версию обложки.");
+            return null;
+        }
     }
 
     // Удаление файла обложки
